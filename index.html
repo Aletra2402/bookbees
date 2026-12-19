@@ -11,6 +11,9 @@
 <meta name="theme-color" content="#f2b416">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap">
+<script>
+try { var th = localStorage.getItem('bookbees_theme'); if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; } catch (e) {}
+</script>
 <style>
 /* Layout: honigfarbenes Waben-Band mit Menü oben, darunter eine schmale Spalte mit Karten je Bereich */
 :root {
@@ -28,8 +31,24 @@
   --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
   --body: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
 }
+:root[data-theme=light] { color-scheme: light; }
+/* Darstellung: data-theme="light"/"dark" am <html>, sonst wie das Gerät */
+:root[data-theme=dark] {
+  --bg: #15130f;
+  --surface: #1f1c16;
+  --ink: #f3eee2;
+  --muted: #a89f8b;
+  --line: #363126;
+  --honey: #f5be2e;
+  --honey-deep: #f5be2e;
+  --honey-soft: #2d2615;
+  --on-honey: #1d1a14;
+  --danger: #ff8a80;
+  --ok: #81c784;
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme=light]) {
     --bg: #15130f;
     --surface: #1f1c16;
     --ink: #f3eee2;
@@ -47,6 +66,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
 body {
   background: var(--bg);
   color: var(--ink);
@@ -104,6 +124,7 @@ h3 { font: 700 17px/1.25 var(--display); margin: 0; }
 label { font-weight: 600; font-size: 13px; letter-spacing: .02em; display: grid; gap: 6px; }
 input[type=text], input[type=email], input[type=password], input[type=date], input[type=time], input[type=search], input[type=number] {
   font: inherit;
+  font-size: 16px;
   color: var(--ink);
   background: var(--bg);
   border: 1px solid var(--line);
@@ -244,8 +265,11 @@ li.next .dblock span { color: var(--on-honey); }
 details.past summary { cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 600; }
 details.past ul { margin-top: 10px; }
 details.past li { opacity: .75; }
-.meta .cal { margin-top: 6px; font-size: 14px; }
+.meta .cal { display: block; margin-top: 6px; font-size: 14px; text-align: left; }
 
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; background: var(--bg); }
+.seg button { border: 0; background: none; color: var(--muted); font: 600 14px var(--body); padding: 7px 12px; border-radius: 999px; cursor: pointer; }
+.seg button[aria-checked=true] { background: var(--honey); color: var(--on-honey); }
 .demo { background: var(--ink); color: var(--bg); text-align: center; font-size: 13px; padding: 6px 16px; }
 .login { max-width: 420px; margin: 0 auto; width: 100%; }
 footer { text-align: center; color: var(--muted); font-size: 13px; padding-bottom: 32px; }
@@ -277,6 +301,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
       <a href="#archiv" data-view="archiv">Archiv</a>
       <a href="#termine" data-view="termine">Termine</a>
       <a href="#nicht-gelesen" data-view="nicht-gelesen">Nicht gelesen</a>
+      <a href="#einstellungen" data-view="einstellungen">Einstellungen</a>
     </nav>
   </div>
 </header>
@@ -286,7 +311,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
   <section class="card login" id="loginView">
     <h2>Willkommen im Bienenstock</h2>
     <p class="hint">Gib das Club-Passwort ein.</p>
-    <form id="loginForm" class="row" autocomplete="off">
+    <form id="loginForm" class="row">
       <label for="pw" style="flex:1;min-width:200px">Passwort
         <input type="password" id="pw" required autocomplete="current-password">
       </label>
@@ -492,7 +517,24 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
       </section>
     </div>
 
-    <footer><button class="link" type="button" id="logoutBtn">Ausloggen</button></footer>
+    <!-- ============ Einstellungen ============ -->
+    <div class="view" data-view="einstellungen" hidden>
+    <section class="card" aria-labelledby="setTitle">
+      <h2 id="setTitle">Einstellungen</h2>
+      <div class="row" style="justify-content:space-between">
+        <span id="themeLabel" style="font-weight:600">Darstellung</span>
+        <div class="seg" role="radiogroup" aria-labelledby="themeLabel" id="themeSeg">
+          <button type="button" role="radio" data-theme="auto">Automatisch</button>
+          <button type="button" role="radio" data-theme="light">Hell</button>
+          <button type="button" role="radio" data-theme="dark">Dunkel</button>
+        </div>
+      </div>
+      <p class="hint">Passwort, Darstellung und Auswahl werden auf diesem Gerät gemerkt.</p>
+      <div class="row">
+        <button class="btn btn-ghost" type="button" id="logoutBtn">Ausloggen</button>
+      </div>
+    </section>
+    </div>
   </div>
 </main>
 
@@ -502,11 +544,12 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
   var API = 'https://script.google.com/macros/s/AKfycbyVQTzHpByOqolAxaCDaPaY2JTymz395t3kCWCvqkWdC7EZF9h3ljus7_-TJApe34gC/exec';
   var DEMO = /[?&]demo\b/.test(location.search);
   var KEY = 'bookbees_pw';
-  var VIEWS = ['teilen', 'archiv', 'termine', 'nicht-gelesen'];
+  var VIEWS = ['teilen', 'archiv', 'termine', 'nicht-gelesen', 'einstellungen'];
 
   var pw = '';
   var state = { mitglieder: [], archiv: [], termine: [], nichtgelesen: [] };
   var selected = {};       // email -> true/false
+  try { (JSON.parse(load('bookbees_aus')) || []).forEach(function (m) { selected[m] = false; }); } catch (e) {}
   var pending = null;      // Schlüssel des Eintrags, dessen Löschen gerade bestätigt wird
   var sending = false;
 
@@ -534,8 +577,10 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(body)
-    }).then(function (r) { return r.json(); }, function () {
-      throw new Error('Keine Verbindung zum Server. Bitte nochmal versuchen.');
+    }).then(function (r) { return r.json(); }).catch(function () {
+      var e = new Error('Keine Verbindung zum Server. Bitte nochmal versuchen.');
+      e.netz = true;
+      throw e;
     }).then(function (j) {
       if (!j.ok) throw new Error(j.fehler);
       return j.daten;
@@ -587,11 +632,18 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
   /* ---------- Menü ---------- */
   function route() {
     var v = location.hash.slice(1);
+    if (VIEWS.indexOf(v) < 0) v = load('bookbees_view');
     if (VIEWS.indexOf(v) < 0) v = 'teilen';
+    store('bookbees_view', v);
     document.querySelectorAll('.view').forEach(function (n) { n.hidden = n.dataset.view !== v; });
     document.querySelectorAll('#nav a').forEach(function (a) {
       if (a.dataset.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    // aktiven Reiter im (auf dem Handy seitlich scrollbaren) Menü sichtbar machen
+    var akt = document.querySelector('#nav a[aria-current]'), nav = $('nav');
+    if (akt && nav.scrollWidth > nav.clientWidth) {
+      nav.scrollLeft = akt.offsetLeft - (nav.clientWidth - akt.offsetWidth) / 2;
+    }
   }
   window.addEventListener('hashchange', route);
 
@@ -703,7 +755,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
       var lab = el('label');
       var cb = el('input');
       cb.type = 'checkbox'; cb.id = 'm' + i; cb.checked = !!selected[m.email];
-      cb.addEventListener('change', function () { selected[m.email] = cb.checked; updateSend(); });
+      cb.addEventListener('change', function () { selected[m.email] = cb.checked; merkeAuswahl(); updateSend(); });
       var who = el('span', 'who');
       who.appendChild(el('b', '', m.name));
       who.appendChild(el('span', '', m.email));
@@ -731,6 +783,9 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
       ul.appendChild(li);
     });
     updateSend();
+  }
+  function merkeAuswahl() {
+    store('bookbees_aus', JSON.stringify(Object.keys(selected).filter(function (m) { return !selected[m]; })));
   }
 
   function chosen() { return state.mitglieder.filter(function (m) { return selected[m.email]; }).map(function (m) { return m.email; }); }
@@ -761,8 +816,8 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
       .then(function () { $('joinBtn').disabled = false; });
   });
 
-  $('allBtn').onclick = function () { state.mitglieder.forEach(function (m) { selected[m.email] = true; }); renderMembers(); };
-  $('noneBtn').onclick = function () { state.mitglieder.forEach(function (m) { selected[m.email] = false; }); renderMembers(); };
+  $('allBtn').onclick = function () { state.mitglieder.forEach(function (m) { selected[m.email] = true; }); merkeAuswahl(); renderMembers(); };
+  $('noneBtn').onclick = function () { state.mitglieder.forEach(function (m) { selected[m.email] = false; }); merkeAuswahl(); renderMembers(); };
 
   $('file').addEventListener('change', function () {
     var f = $('file').files[0];
@@ -1135,8 +1190,10 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
     var text = ics(t);
     var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (ios) {
-      // iPhone/iPad: öffnet die Kalender-Vorschau mit „Hinzufügen“
-      location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(text);
+      // iPhone/iPad: echte .ics-Adresse vom Server, öffnet „Zum Kalender hinzufügen“.
+      // (data:-Links funktionieren in der Home-Bildschirm-App nicht)
+      var b64 = btoa(unescape(encodeURIComponent(text))).replace(/\+/g, '-').replace(/\//g, '_');
+      location.href = DEMO ? 'data:text/calendar;charset=utf-8,' + encodeURIComponent(text) : API + '?ics=' + b64;
       return;
     }
     var url = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
@@ -1266,11 +1323,36 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
   /* ---------- Start ---------- */
   if (DEMO) $('demo').hidden = false;
   var saved = load(KEY);
-  if (saved) {
+  function autoLogin(versuch) {
+    $('loginMsg').className = 'msg';
     $('loginMsg').textContent = 'Einen Moment …';
     call('login', null, saved).then(function (info) { pw = saved; showApp(info); })
-      .catch(function () { store(KEY, null); showLogin(''); });
+      .catch(function (e) {
+        if (e && e.netz) {
+          // Verbindung weg (z. B. App kommt aus dem Hintergrund): Passwort behalten, nochmal versuchen
+          if (versuch < 2) return setTimeout(function () { autoLogin(versuch + 1); }, 1500);
+          $('pw').value = saved;
+          showLogin('Keine Verbindung zum Server. Tippe auf „Einloggen“, um es nochmal zu versuchen.');
+          return;
+        }
+        store(KEY, null); showLogin(errText(e));
+      });
   }
+  if (saved) autoLogin(0);
+
+  /* ---------- Darstellung ---------- */
+  function setTheme(t) {
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    else { t = 'auto'; delete document.documentElement.dataset.theme; }
+    store('bookbees_theme', t === 'auto' ? null : t);
+    document.querySelectorAll('#themeSeg button').forEach(function (b) {
+      b.setAttribute('aria-checked', String(b.dataset.theme === t));
+    });
+  }
+  document.querySelectorAll('#themeSeg button').forEach(function (b) {
+    b.onclick = function () { setTheme(b.dataset.theme); };
+  });
+  setTheme(load('bookbees_theme'));
 })();
 </script>
 </body>
