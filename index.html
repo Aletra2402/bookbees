@@ -12,6 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap">
 <script>
+try { if (localStorage.getItem('bookbees_pw')) document.documentElement.className = 'auto'; } catch (e) {}
 try { var th = localStorage.getItem('bookbees_theme'); if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; } catch (e) {}
 </script>
 <style>
@@ -65,6 +66,9 @@ try { var th = localStorage.getItem('bookbees_theme'); if (th === 'light' || th 
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html.auto #loginView { display: none; }
+#lade { text-align: center; color: var(--muted); padding: 40px 0; margin: 0; display: none; }
+html.auto #lade { display: block; }
 html, body { margin: 0; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
 body {
@@ -307,6 +311,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
 </header>
 
 <main>
+  <p id="lade">Lädt …</p>
   <!-- Login -->
   <section class="card login" id="loginView">
     <h2>Willkommen im Bienenstock</h2>
@@ -648,7 +653,24 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
   window.addEventListener('hashchange', route);
 
   /* ---------- Ansichten ---------- */
+  /* Zuletzt geladene Daten auf dem Gerät merken: Start ohne Warten */
+  var CACHE = DEMO ? 'bookbees_demo_cache' : 'bookbees_cache';
+  var absender = '', kontingent = null;
+  function merkeDaten() {
+    if (!pw) return;
+    var d = { mitglieder: state.mitglieder, archiv: state.archiv, termine: state.termine,
+              nichtgelesen: state.nichtgelesen, absender: absender, kontingent: kontingent };
+    try { localStorage.setItem(CACHE, JSON.stringify(d)); return; } catch (e) {}
+    // zu groß (Cover-Bilder): ohne Bilder speichern
+    d.archiv = d.archiv.map(function (b) { return Object.assign({}, b, { bild: '' }); });
+    try { localStorage.setItem(CACHE, JSON.stringify(d)); } catch (e) { store(CACHE, null); }
+  }
+  window.addEventListener('pagehide', merkeDaten);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) merkeDaten(); });
+
   function showApp(info) {
+    absender = info.absender || ''; kontingent = info.kontingent;
+    document.documentElement.classList.remove('auto');
     state.mitglieder = info.mitglieder || [];
     state.archiv = info.archiv || [];
     state.termine = info.termine || [];
@@ -664,6 +686,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
   }
   function showQuota(n) { $('quota').textContent = (typeof n === 'number') ? 'Heute noch ' + n + ' Mails möglich' : ''; }
   function showLogin(msg) {
+    document.documentElement.classList.remove('auto');
     $('appView').hidden = true;
     $('nav').hidden = true;
     $('loginView').hidden = false;
@@ -1314,31 +1337,47 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
     $('loginMsg').className = 'msg';
     $('loginMsg').textContent = 'Einen Moment …';
     call('login', null, p).then(function (info) {
-      pw = p; store(KEY, p); showApp(info);
+      pw = p; store(KEY, p); showApp(info); geladen = Date.now(); merkeDaten();
     }).catch(function (e) { showLogin(errText(e)); });
   });
 
-  $('logoutBtn').onclick = function () { pw = ''; store(KEY, null); $('pw').value = ''; showLogin(''); };
+  $('logoutBtn').onclick = function () { pw = ''; store(KEY, null); store(CACHE, null); $('pw').value = ''; showLogin(''); };
 
   /* ---------- Start ---------- */
   if (DEMO) $('demo').hidden = false;
   var saved = load(KEY);
-  function autoLogin(versuch) {
-    $('loginMsg').className = 'msg';
-    $('loginMsg').textContent = 'Einen Moment …';
-    call('login', null, saved).then(function (info) { pw = saved; showApp(info); })
-      .catch(function (e) {
-        if (e && e.netz) {
-          // Verbindung weg (z. B. App kommt aus dem Hintergrund): Passwort behalten, nochmal versuchen
-          if (versuch < 2) return setTimeout(function () { autoLogin(versuch + 1); }, 1500);
-          $('pw').value = saved;
-          showLogin('Keine Verbindung zum Server. Tippe auf „Einloggen“, um es nochmal zu versuchen.');
-          return;
-        }
-        store(KEY, null); showLogin(errText(e));
-      });
+  var geladen = 0;   // Zeitpunkt der letzten frischen Daten vom Server
+  var cacheDa = false;
+  // Mit gespeichertem Passwort: sofort die gemerkten Daten zeigen, im Hintergrund neu laden
+  function aktualisieren(versuch) {
+    if (!cacheDa) { $('loginMsg').className = 'msg'; $('loginMsg').textContent = 'Einen Moment …'; }
+    call('login', null, saved).then(function (info) {
+      pw = saved; showApp(info); geladen = Date.now(); merkeDaten();
+    }).catch(function (e) {
+      if (e && e.netz) {
+        // Verbindung weg (z. B. App kommt aus dem Hintergrund): Passwort behalten, nochmal versuchen
+        if (versuch < 2) return setTimeout(function () { aktualisieren(versuch + 1); }, 1500);
+        if (cacheDa) return;  // gemerkte Daten bleiben sichtbar
+        $('pw').value = saved;
+        showLogin('Keine Verbindung zum Server. Tippe auf „Einloggen“, um es nochmal zu versuchen.');
+        return;
+      }
+      // Passwort falsch (z. B. geändert): neu einloggen
+      store(KEY, null); store(CACHE, null); pw = ''; showLogin(errText(e));
+    });
   }
-  if (saved) autoLogin(0);
+  if (saved) {
+    var c = null;
+    try { c = JSON.parse(load(CACHE)); } catch (e) {}
+    if (c) { pw = saved; cacheDa = true; showApp(c); }
+    aktualisieren(0);
+  }
+  // Kommt die App nach längerer Zeit wieder nach vorne: still neu laden
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && pw && geladen && Date.now() - geladen > 5 * 60 * 1000) {
+      saved = pw; geladen = Date.now(); cacheDa = true; aktualisieren(0);
+    }
+  });
 
   /* ---------- Darstellung ---------- */
   function setTheme(t) {
