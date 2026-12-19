@@ -244,6 +244,7 @@ li.next .dblock span { color: var(--on-honey); }
 details.past summary { cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 600; }
 details.past ul { margin-top: 10px; }
 details.past li { opacity: .75; }
+.meta .cal { margin-top: 6px; font-size: 14px; }
 
 .demo { background: var(--ink); color: var(--bg); text-align: center; font-size: 13px; padding: 6px 16px; }
 .login { max-width: 420px; margin: 0 auto; width: 100%; }
@@ -549,9 +550,9 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
       mitglieder: [{ name: 'Beispiel: Anna', email: 'anna_beispiel@kindle.com' }],
       archiv: [
         { id: 'a1', titel: 'Beispiel: Die Mitternachtsbibliothek', autor: 'Matt Haig', datum: '2026-10-18', bild: '' },
-        { id: 'a2', titel: 'Beispiel: Kim Jiyoung, geboren 1982', autor: 'Cho Nam-joo', datum: '2026-12-13', bild: '' }
+        { id: 'a2', titel: 'Beispiel: Kim Jiyoung, geboren 1982', autor: 'Cho Nam-joo', datum: '2027-01-17', bild: '' }
       ],
-      termine: [{ id: 't1', datum: '2026-12-13', uhrzeit: '19:00', host: 'Anna', notiz: 'Beispiel: Glühwein!' }],
+      termine: [{ id: 't1', datum: '2027-01-17', uhrzeit: '19:00', host: 'Anna', notiz: 'Beispiel: Glühwein!' }],
       nichtgelesen: [{ id: 'n1', titel: 'Beispiel: Tomorrow, and Tomorrow, and Tomorrow', autor: 'Gabrielle Zevin' }]
     };
     if (String(b.passwort).trim().toLowerCase() !== 'bookbees2026') throw new Error('Falsches Passwort.');
@@ -935,6 +936,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
       ? gelesen.length + ' von ' + alle + ' gefunden'
       : alle + (alle === 1 ? ' Buch gelesen' : ' Bücher gelesen');
     $('archivCount').hidden = !alle;
+    renderTermine();  // Buch-Zeile bei den Terminen aktuell halten
   }
 
   /* Liste aus einer JSON-Datei importieren: {"<liste>":[{...}, ...]} */
@@ -1043,9 +1045,104 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
     meta.appendChild(el('b', '', (next ? 'Nächster Termin · ' : '') + wann));
     var info = [t.host ? 'Bei ' + t.host : '', t.notiz].filter(Boolean).join(' · ');
     if (info) meta.appendChild(el('span', '', info));
+    var buch = buchZu(t);
+    if (buch) meta.appendChild(el('span', '', 'Buch: ' + buch.titel));
+    if (t.datum >= heute()) {
+      var cal = el('button', 'link cal', '+ In meinen Kalender'); cal.type = 'button';
+      cal.onclick = function () { inKalender(t); };
+      meta.appendChild(cal);
+    }
     li.appendChild(meta);
     li.appendChild(actions('termine', t, termineEditor, renderTermine));
     return li;
+  }
+
+  /* ---------- Kalender-Export ---------- */
+  // Buch, das an diesem Termin besprochen wird (Archiv-Eintrag mit gleichem Datum)
+  function buchZu(t) {
+    return state.archiv.filter(function (b) { return b.datum === t.datum && b.titel; })[0] || null;
+  }
+  function kalDaten(t) {
+    var buch = buchZu(t);
+    var notiz = [];
+    if (buch) notiz.push('Buch: ' + buch.titel + (buch.autor ? ' – ' + buch.autor : ''));
+    if (t.notiz) notiz.push(t.notiz);
+    notiz.push(location.origin + location.pathname + '#termine');
+    var tag = t.datum.replace(/-/g, '');
+    var start, ende;
+    if (t.uhrzeit) {
+      var p = t.uhrzeit.split(':');
+      var d = toDate(t.datum); d.setHours(+p[0], +p[1]);
+      var e = new Date(d.getTime() + 3 * 3600 * 1000);  // Dauer: 3 Stunden
+      var f = function (x) {
+        return x.getFullYear() + String(x.getMonth() + 1).padStart(2, '0') + String(x.getDate()).padStart(2, '0') +
+          'T' + String(x.getHours()).padStart(2, '0') + String(x.getMinutes()).padStart(2, '0') + '00';
+      };
+      start = f(d); ende = f(e);
+    } else {
+      var n = toDate(t.datum); n.setDate(n.getDate() + 1);
+      start = tag;
+      ende = n.getFullYear() + String(n.getMonth() + 1).padStart(2, '0') + String(n.getDate()).padStart(2, '0');
+    }
+    return {
+      titel: "Bookbee's Buchclub" + (buch ? ': ' + buch.titel : ''),
+      ort: t.host ? 'Bei ' + t.host : '',
+      notiz: notiz.join('\n'),
+      start: start, ende: ende, ganztags: !t.uhrzeit
+    };
+  }
+  function icsText(s) {
+    return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  }
+  function icsZeile(z) {  // Zeilen nach 75 Bytes umbrechen (RFC 5545)
+    var out = '', len = 0;
+    for (var i = 0; i < z.length; i++) {
+      var c = z[i], b = unescape(encodeURIComponent(c)).length;
+      if (len + b > 74) { out += '\r\n '; len = 1; }
+      out += c; len += b;
+    }
+    return out;
+  }
+  function ics(t) {
+    var k = kalDaten(t);
+    var jetzt = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+    var dt = k.ganztags ? ';VALUE=DATE:' : ':';
+    var z = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', "PRODID:-//Bookbee's//Buchclub//DE", 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      'BEGIN:VEVENT',
+      'UID:' + (t.id || t.datum) + '@bookbees',
+      'DTSTAMP:' + jetzt,
+      'DTSTART' + dt + k.start,
+      'DTEND' + dt + k.ende,
+      'SUMMARY:' + icsText(k.titel)
+    ];
+    if (k.ort) z.push('LOCATION:' + icsText(k.ort));
+    z.push('DESCRIPTION:' + icsText(k.notiz));
+    z.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(k.titel), 'TRIGGER:-P1D', 'END:VALARM');
+    z.push('END:VEVENT', 'END:VCALENDAR');
+    return z.map(icsZeile).join('\r\n') + '\r\n';
+  }
+  function inKalender(t) {
+    var ua = navigator.userAgent;
+    if (/Android/i.test(ua)) {
+      // Android: Google Kalender öffnet den Termin direkt zum Speichern
+      var k = kalDaten(t);
+      var q = new URLSearchParams({ action: 'TEMPLATE', text: k.titel, dates: k.start + '/' + k.ende, details: k.notiz });
+      if (k.ort) q.set('location', k.ort);
+      window.open('https://calendar.google.com/calendar/render?' + q.toString(), '_blank', 'noopener');
+      return;
+    }
+    var text = ics(t);
+    var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (ios) {
+      // iPhone/iPad: öffnet die Kalender-Vorschau mit „Hinzufügen“
+      location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(text);
+      return;
+    }
+    var url = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
+    var a = el('a'); a.href = url; a.download = 'bookbees-' + t.datum + '.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
   function renderTermine() {
