@@ -868,7 +868,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
       call('buchSenden', { emails: list, datei: { name: f.name, base64: base64 } }).then(function (r) {
         showQuota(r.kontingent);
         if (r.fehler && r.fehler.length) {
-          flash($('sendMsg'), r.gesendet + ' gesendet. Nicht geklappt bei: ' + r.fehler.join(', '), true);
+          flash($('sendMsg'), r.gesendet + ' gesendet. Nicht geklappt bei: ' + r.fehler.join('; '), true);
         } else {
           flash($('sendMsg'), 'Geschickt! „' + f.name + '“ ist an ' + r.gesendet + ' Kindle unterwegs.');
           $('file').value = '';
