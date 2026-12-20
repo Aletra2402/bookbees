@@ -363,6 +363,15 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
         <label for="file">EPUB-Datei
           <input type="file" id="file" accept=".epub,application/epub+zip" class="file">
         </label>
+        <div class="fields even" id="bookFields" hidden>
+          <label for="b-titel">Buchtitel
+            <input type="text" id="b-titel" maxlength="150" placeholder="z. B. Steve Jobs">
+          </label>
+          <label for="b-autor">Autor:in
+            <input type="text" id="b-autor" maxlength="150">
+          </label>
+        </div>
+        <p class="hint" id="bookHint" hidden>So erscheint das Buch auf dem Kindle. Titel und Dateiname werden vor dem Senden angepasst.</p>
         <div class="row">
           <button class="btn btn-primary" type="button" id="sendBtn" disabled>Buch senden</button>
           <span class="count" id="quota"></span>
@@ -543,6 +552,7 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
   </div>
 </main>
 
+<script src="jszip.min.js"></script>
 <script>
 (function () {
   // Adresse der Google-Apps-Script-Schnittstelle (Web-App-URL, endet auf /exec)
@@ -847,8 +857,104 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
     $('sendMsg').textContent = '';
     if (f && !/\.epub$/i.test(f.name)) flash($('sendMsg'), 'Das ist keine .epub-Datei.', true);
     else if (f && f.size > 20 * 1024 * 1024) flash($('sendMsg'), 'Die Datei ist größer als 20 MB.', true);
+    epub = null;
+    $('b-titel').value = ''; $('b-autor').value = '';
+    $('bookFields').hidden = $('bookHint').hidden = !(f && /\.epub$/i.test(f.name));
+    if (f && /\.epub$/i.test(f.name)) {
+      $('b-titel').value = f.name.replace(/\.epub$/i, '');
+      epubLesen(f).then(function (r) {
+        if ($('file').files[0] !== f) return;
+        epub = r;
+        if (r.titel) $('b-titel').value = r.titel;
+        if (r.autor) $('b-autor').value = r.autor;
+      }).catch(function () {
+        if ($('file').files[0] !== f) return;
+        flash($('sendMsg'), 'Diese Datei scheint kein gültiges EPUB zu sein (beschädigt oder kopiergeschützt). Der Kindle wird sie vermutlich ablehnen.', true);
+      });
+    }
     updateSend();
   });
+
+  /* ---------- EPUB: Titel und Autor lesen und neu setzen ---------- */
+  var epub = null; // { zip, opfPfad, opf (XML-Dokument), titel, autor }
+  var DC = 'http://purl.org/dc/elements/1.1/';
+
+  function epubLesen(f) {
+    return JSZip.loadAsync(f).then(function (zip) {
+      var c = zip.file('META-INF/container.xml');
+      if (!c) throw new Error('kein EPUB');
+      return c.async('string').then(function (xml) {
+        var doc = new DOMParser().parseFromString(xml, 'application/xml');
+        var rf = doc.getElementsByTagName('rootfile')[0];
+        var pfad = rf && rf.getAttribute('full-path');
+        if (!pfad || !zip.file(pfad)) throw new Error('kein EPUB');
+        return zip.file(pfad).async('string').then(function (o) {
+          var opf = new DOMParser().parseFromString(o, 'application/xml');
+          if (opf.getElementsByTagName('parsererror').length) throw new Error('kaputt');
+          var t = opf.getElementsByTagNameNS(DC, 'title')[0];
+          var a = opf.getElementsByTagNameNS(DC, 'creator')[0];
+          return {
+            zip: zip, opfPfad: pfad, opf: opf,
+            titel: t ? t.textContent.trim() : '',
+            autor: a ? a.textContent.trim() : ''
+          };
+        });
+      });
+    });
+  }
+
+  function dcSetzen(opf, name, wert) {
+    var n = opf.getElementsByTagNameNS(DC, name)[0];
+    if (!n) {
+      var meta = opf.getElementsByTagNameNS('*', 'metadata')[0];
+      if (!meta) return;
+      n = opf.createElementNS(DC, 'dc:' + name);
+      meta.appendChild(n);
+    }
+    n.textContent = wert;
+    // Alte Sortier-Namen (file-as) für dieses Feld entfernen
+    n.removeAttributeNS('http://www.idpf.org/2007/opf', 'file-as');
+    var id = n.getAttribute('id');
+    if (id) {
+      var metas = opf.getElementsByTagNameNS('*', 'meta');
+      for (var i = metas.length - 1; i >= 0; i--) {
+        var m = metas[i];
+        if (m.getAttribute('refines') === '#' + id && m.getAttribute('property') === 'file-as') m.parentNode.removeChild(m);
+      }
+    }
+  }
+
+  // Dateiname nur aus unproblematischen Zeichen (Umlaute umschreiben)
+  function dateiName(titel) {
+    var t = String(titel).replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
+      .replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9 ._,()'&!-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim();
+    return (t || 'Buch') + '.epub';
+  }
+
+  // Liefert { name, base64 } fürs Senden
+  function epubFertig(f) {
+    var titel = $('b-titel').value.trim();
+    var autor = $('b-autor').value.trim();
+    var name = dateiName(titel || f.name.replace(/\.epub$/i, ''));
+    if (!epub) {
+      // Nicht lesbar: unverändert schicken, nur sauberer Name
+      return new Promise(function (res, rej) {
+        var reader = new FileReader();
+        reader.onerror = function () { rej(new Error('Die Datei konnte nicht gelesen werden.')); };
+        reader.onload = function () { res({ name: name, base64: String(reader.result).split(',')[1] || '' }); };
+        reader.readAsDataURL(f);
+      });
+    }
+    if (titel) dcSetzen(epub.opf, 'title', titel);
+    if (autor) dcSetzen(epub.opf, 'creator', autor);
+    var zip = epub.zip;
+    zip.file(epub.opfPfad, new XMLSerializer().serializeToString(epub.opf), { createFolders: false });
+    if (zip.file('mimetype')) zip.file('mimetype', 'application/epub+zip', { compression: 'STORE', createFolders: false });
+    return zip.generateAsync({ type: 'base64', compression: 'DEFLATE', compressionOptions: { level: 6 } })
+      .then(function (b64) { return { name: name, base64: b64 }; });
+  }
 
   $('sendBtn').onclick = function () {
     var f = $('file').files[0];
@@ -859,24 +965,23 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding-botto
     $('sendBtn').disabled = true;
     $('sendBtn').textContent = 'Wird gesendet …';
     $('sendMsg').className = 'msg';
-    $('sendMsg').textContent = '„' + f.name + '“ geht an ' + list.length + ' Kindle. Das kann einen Moment dauern.';
-    var reader = new FileReader();
+    var anzeige = $('b-titel').value.trim() || f.name;
+    $('sendMsg').textContent = '„' + anzeige + '“ geht an ' + list.length + ' Kindle. Das kann einen Moment dauern.';
     var done = function () { sending = false; updateSend(); };
-    reader.onerror = function () { done(); flash($('sendMsg'), 'Die Datei konnte nicht gelesen werden.', true); };
-    reader.onload = function () {
-      var base64 = String(reader.result).split(',')[1] || '';
-      call('buchSenden', { emails: list, datei: { name: f.name, base64: base64 } }).then(function (r) {
-        showQuota(r.kontingent);
-        if (r.fehler && r.fehler.length) {
-          flash($('sendMsg'), r.gesendet + ' gesendet. Nicht geklappt bei: ' + r.fehler.join('; '), true);
-        } else {
-          flash($('sendMsg'), 'Geschickt! „' + f.name + '“ ist an ' + r.gesendet + ' Kindle unterwegs.');
-          $('file').value = '';
-        }
-      }).catch(function (e) { flash($('sendMsg'), errText(e), true); })
-        .then(done);
-    };
-    reader.readAsDataURL(f);
+    epubFertig(f).then(function (datei) {
+      return call('buchSenden', { emails: list, datei: datei });
+    }).then(function (r) {
+      showQuota(r.kontingent);
+      if (r.fehler && r.fehler.length) {
+        flash($('sendMsg'), r.gesendet + ' gesendet. Nicht geklappt bei: ' + r.fehler.join('; '), true);
+      } else {
+        flash($('sendMsg'), 'Geschickt! „' + anzeige + '“ ist an ' + r.gesendet + ' Kindle unterwegs.');
+        $('file').value = '';
+        epub = null;
+        $('bookFields').hidden = $('bookHint').hidden = true;
+      }
+    }).catch(function (e) { flash($('sendMsg'), errText(e), true); })
+      .then(done);
   };
 
   $('copySender').onclick = function () {
